@@ -8,14 +8,18 @@
  *   2. 只做内存里的增删改，不读不写 localStorage。持久化仍归页面层：
  *      「这份数据要不要存、存到哪个 key」是页面的产品决定，不是业务逻辑的职责。
  *   3. 更新一律走函数式写法 setTodos(prev => ...)，不依赖闭包里的 todos。
- *      这样回调可以被安全地缓存（任务 2 的 useCallback 就建立在这一条上），
- *      也不会出现「点了两下只加了一条」的过期闭包问题。
  *
- * 与 W13 的关系：这批操作原来写在 TodoPage 内部（update / handleAdd / handleToggle…），
- * 现在整块搬进 Hook，Todo 类型、id 生成（nextId）与文本校验（validateTodoText）一行没换，
- * 所以 W13 的数据层与校验用例照旧有效。
+ * 为什么这三个操作要用 useCallback（任务 2）：
+ *   TodoItem 被 React.memo 包住之后，它只在「Props 变了」时才重新执行。
+ *   而这里返回的回调如果每次渲染都新建一个函数，onToggle / onRemove / onEdit 的引用天天在变，
+ *   memo 就会次次判定“Props 变了”，优化等于没做。把回调的引用稳定下来，memo 才有意义。
+ *
+ * 依赖数组为什么可以是 []：
+ *   三个操作只依赖 setTodos（React 保证它跨渲染稳定）、nextId / validateTodoText（模块级函数）
+ *   和来自 prev 的参数，不读任何闭包里的 State —— 这正是“更新一律走函数式写法”换来的红利。
+ *   反例：如果这里写成 setTodos(todos.concat(...))（读闭包里的 todos），[] 就会变成漏值的过期闭包。
  */
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { nextId, validateTodoText } from '../todo';
 import type { Todo, TodoTextCheck } from '../todo';
 
@@ -36,7 +40,7 @@ export function useTodos(initial: readonly Todo[] = []): UseTodosResult {
   // 惰性初始化：initial 只在第一次挂载时被读一次，之后它就是「本 Hook 自己的」State。
   const [todos, setTodos] = useState<Todo[]>(() => initial.slice());
 
-  function addTodo(text: unknown): TodoTextCheck {
+  const addTodo = useCallback((text: unknown): TodoTextCheck => {
     const checked = validateTodoText(text);
     if (!checked.ok) {
       return checked;
@@ -45,19 +49,19 @@ export function useTodos(initial: readonly Todo[] = []): UseTodosResult {
     const todo: Todo = { id: nextId(), text: checked.text, completed: false };
     setTodos((prev) => prev.concat(todo));
     return checked;
-  }
+  }, []);
 
-  function toggleTodo(id: number): void {
+  const toggleTodo = useCallback((id: number): void => {
     setTodos((prev) =>
       prev.map((todo) => (todo.id === id ? { ...todo, completed: !todo.completed } : todo)),
     );
-  }
+  }, []);
 
-  function removeTodo(id: number): void {
+  const removeTodo = useCallback((id: number): void => {
     setTodos((prev) => prev.filter((todo) => todo.id !== id));
-  }
+  }, []);
 
-  function editTodo(id: number, text: unknown): TodoTextCheck {
+  const editTodo = useCallback((id: number, text: unknown): TodoTextCheck => {
     const checked = validateTodoText(text);
     if (!checked.ok) {
       return checked;
@@ -67,15 +71,15 @@ export function useTodos(initial: readonly Todo[] = []): UseTodosResult {
       prev.map((todo) => (todo.id === id ? { ...todo, text: nextText } : todo)),
     );
     return checked;
-  }
+  }, []);
 
-  function clearCompleted(): void {
+  const clearCompleted = useCallback((): void => {
     setTodos((prev) => prev.filter((todo) => !todo.completed));
-  }
+  }, []);
 
-  function replaceTodos(next: readonly Todo[]): void {
+  const replaceTodos = useCallback((next: readonly Todo[]): void => {
     setTodos(next.slice());
-  }
+  }, []);
 
   return { todos, addTodo, toggleTodo, removeTodo, editTodo, clearCompleted, replaceTodos };
 }

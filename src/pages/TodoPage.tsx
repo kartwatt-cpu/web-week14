@@ -12,7 +12,7 @@
  *   - 筛选条件、提示文案、页面结构。
  * localStorage 仍然在页面层，所以 Hook 可以原样给 ArchivePage 用（那页不要持久化）。
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTodos } from '../hooks/useTodos';
 import { useTheme } from '../theme/ThemeContext';
 import { parseTodos } from '../todo';
@@ -106,14 +106,21 @@ export default function TodoPage() {
     return true;
   }
 
-  function handleEdit(id: number, text: string): void {
-    const checked = editTodo(id, text);
-    if (!checked.ok) {
-      setHint('修改失败：' + checked.reason);
-      return;
-    }
-    setHint('');
-  }
+  // W14 优化（任务 2）：这个包装函数要 useCallback —— 否则 TodoItem 的 memo 会失效。
+  // 实测教训：只给 Hook 里的回调加 useCallback、给 TodoItem 套 memo，勾选一条仍然渲染 4 次；
+  // 因为 onEdit 每渲染一次就新建一个函数，memo 用 Object.is 一比就判定“Props 变了”。
+  // 它为什么可以 []：只依赖 setHint（稳定）与 editTodo（Hook 里已经稳定的回调）。
+  const handleEdit = useCallback(
+    (id: number, text: string): void => {
+      const checked = editTodo(id, text);
+      if (!checked.ok) {
+        setHint('修改失败：' + checked.reason);
+        return;
+      }
+      setHint('');
+    },
+    [editTodo],
+  );
 
   function retryRead(): void {
     const again = readStored();
@@ -131,7 +138,12 @@ export default function TodoPage() {
     setHint('已改为保存当前内容，本地原有数据会被覆盖。');
   }
 
-  const shown = filterTodos(todos, filter);
+  // W14 优化（任务 2）：把「筛选后的列表」缓存下来。
+  // 依赖只看 todos 与 filter：提示文案变化、主题切换、持久化开关这些变化都不会让这段重新筛一遍。
+  // 但要诚实说清它的收益在哪：它稳的是 shown 这个数组的引用，对当前这份代码没有减少任何一次
+  // TodoItem 渲染（TodoList 没被 memo，上层一渲染它照样执行）；真收益要等下游被 memo 时才兑现。
+  // 反过来，remaining 这种一次 reduce 的简单计算就没必要缓存 —— 缓存本身也有比较依赖的成本。
+  const shown = useMemo(() => filterTodos(todos, filter), [todos, filter]);
   const remaining = todos.reduce((count, todo) => count + (todo.completed ? 0 : 1), 0);
   const apiBase = import.meta.env.VITE_API_BASE_URL ?? '/api';
 

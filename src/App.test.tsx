@@ -78,3 +78,37 @@ test('路由4：/todos 加一条任务 → 去首页 → 再回 /todos，任务�
   expect(screen.getByText('跨页仍在的任务')).toBeDefined();
   expect(screen.getByText('共 1 项 · 未完成 1 项')).toBeDefined();
 });
+
+// W14 新增：/archive 是「同一个 Hook、另一份 State」的真机证明 ——
+// 两页都调 useTodos，但各页的任务互不可见；而且只有 /todos 会写 localStorage。
+test('路由5：/todos 与 /archive 的状态互不影响（复用逻辑，不共享 State）', () => {
+  renderAt('/todos');
+
+  const input = screen.getByLabelText('待办事项内容');
+  fireEvent.change(input, { target: { value: '任务A：完成 W14 实验' } });
+  fireEvent.click(screen.getByRole('button', { name: '添加' }));
+  expect(screen.getByText('任务A：完成 W14 实验')).toBeDefined();
+
+  clickNav('归档演示');
+  expect(screen.getByRole('heading', { name: '归档演示 Archive' })).toBeDefined();
+  // 任务是 /todos 那一页的 State，归档页读不到
+  expect(screen.queryByText('任务A：完成 W14 实验')).toBeNull();
+
+  fireEvent.change(screen.getByLabelText('待办事项内容'), { target: { value: '任务B：验证状态独立' } });
+  fireEvent.click(screen.getByRole('button', { name: '添加' }));
+  expect(screen.getByText('任务B：验证状态独立')).toBeDefined();
+
+  clickNav('任务管理');
+  expect(screen.getByText('任务A：完成 W14 实验')).toBeDefined();
+  expect(screen.queryByText('任务B：验证状态独立')).toBeNull();
+  // 归档页纯内存：它的任务不会进 localStorage
+  expect(localStorage.getItem('todos')).not.toContain('任务B：验证状态独立');
+});
+
+test('路由6：/archive 直接访问也能进，NavLink 高亮切到“归档演示”', () => {
+  renderAt('/archive');
+
+  const nav = screen.getByRole('navigation', { name: '站内导航' });
+  expect(within(nav).getByRole('link', { name: '归档演示' }).className).toBe('app-nav-link is-active');
+  expect(within(nav).getByRole('link', { name: '任务管理' }).className).toBe('app-nav-link');
+});
